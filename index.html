@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake DOTER 3D - Serpiente Destructora</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(circle, #1a1a2e, #16213e, #0f0f3a);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            color: white;
+        }
+        
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #00ffff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.3);
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px solid #ff6b00;
+            font-size: 14px;
+        }
+        
+        #results {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 30px;
+            border-radius: 15px;
+            border: 3px solid #00ff00;
+            text-align: center;
+            display: none;
+            z-index: 200;
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.5);
+        }
+        
+        .stat {
+            margin: 10px 0;
+            font-size: 18px;
+        }
+        
+        .stat strong {
+            color: #00ffff;
+        }
+        
+        button {
+            background: linear-gradient(45deg, #ff6b00, #ff9500);
+            border: none;
+            color: white;
+            padding: 12px 25px;
+            margin: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: all 0.3s ease;
+        }
+        
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 5px 15px rgba(255, 107, 0, 0.4);
+        }
+        
+        .timer {
+            font-size: 24px;
+            font-weight: bold;
+            color: #ff0080;
+            text-shadow: 0 0 10px rgba(255, 0, 128, 0.5);
+        }
+        
+        .score {
+            font-size: 20px;
+            color: #00ff00;
+            text-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <div id="ui">
+            <div class="timer">Tiempo: <span id="timeLeft">5:00</span></div>
+            <div class="score">Puntos: <span id="score">0</span></div>
+            <div>Longitud: <span id="length">5</span></div>
+            <div>Obstáculos Destruidos: <span id="destroyed">0</span></div>
+        </div>
+        
+        <div id="controls">
+            <strong>Controles:</strong><br>
+            WASD / Flechas: Mover<br>
+            Espacio: Acelerar<br>
+            Enter: Destruir obstáculos<br>
+            R: Reiniciar juego
+        </div>
+        
+        <div id="results">
+            <h2>🎮 RESULTADOS FINALES 🎮</h2>
+            <div class="stat">Puntuación Final: <strong><span id="finalScore">0</span></strong></div>
+            <div class="stat">Obstáculos Destruidos: <strong><span id="finalDestroyed">0</span></strong></div>
+            <div class="stat">Tiempo Promedio por Destrucción: <strong><span id="avgTime">0</span>s</strong></div>
+            <div class="stat">Longitud Máxima: <strong><span id="maxLength">0</span></strong></div>
+            <div class="stat">Objetos de Alto Valor Recolectados: <strong><span id="highValueItems">0</span></strong></div>
+            <button onclick="restartGame()">🚀 Jugar de Nuevo</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Variables del juego
+        let scene, camera, renderer;
+        let snake = [];
+        let direction = new THREE.Vector3(1, 0, 0);
+        let food = [];
+        let obstacles = [];
+        let gameRunning = true;
+        let gameTime = 300; // 5 minutos en segundos
+        let score = 0;
+        let obstaclesDestroyed = 0;
+        let destructionTimes = [];
+        let maxLength = 5;
+        let highValueItems = 0;
+        let lastDestructionTime = 0;
+        let speed = 0.2;
+        let boost = false;
+        
+        // Configuración del mundo
+        const WORLD_SIZE = 100;
+        const GRID_SIZE = 2;
+        
+        // Inicializar el juego
+        init();
+        animate();
+        
+        function init() {
+            // Crear escena
+            scene = new THREE.Scene();
+            scene.fog = new THREE.Fog(0x000033, 50, 200);
+            
+            // Configurar cámara
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 30, 30);
+            camera.lookAt(0, 0, 0);
+            
+            // Crear renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x000033);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('gameContainer').appendChild(renderer.domElement);
+            
+            // Iluminación dinámica
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.3);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(50, 50, 25);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+            
+            // Luces de colores para ambiente
+            const redLight = new THREE.PointLight(0xff0040, 0.5, 50);
+            redLight.position.set(30, 10, 30);
+            scene.add(redLight);
+            
+            const blueLight = new THREE.PointLight(0x0040ff, 0.5, 50);
+            blueLight.position.set(-30, 10, -30);
+            scene.add(blueLight);
+            
+            // Crear suelo con patrón
+            createFloor();
+            
+            // Crear serpiente inicial
+            createSnake();
+            
+            // Generar mundo
+            generateFood();
+            generateObstacles();
+            
+            // Controles
+            setupControls();
+            
+            // Iniciar timer
+            startGameTimer();
+        }
+        
+        function createFloor() {
+            const geometry = new THREE.PlaneGeometry(WORLD_SIZE * 2, WORLD_SIZE * 2, 50, 50);
+            const material = new THREE.MeshLambertMaterial({ 
+                color: 0x002244,
+                wireframe: false,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            const floor = new THREE.Mesh(geometry, material);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+            
+            // Líneas de grid
+            const gridHelper = new THREE.GridHelper(WORLD_SIZE * 2, 100, 0x006666, 0x003333);
+            gridHelper.position.y = 0.1;
+            scene.add(gridHelper);
+        }
+        
+        function createSnake() {
+            snake = [];
+            for (let i = 0; i < 5; i++) {
+                const segment = createSnakeSegment();
+                segment.position.set(-i * GRID_SIZE, 1, 0);
+                snake.push(segment);
+                scene.add(segment);
+            }
+        }
+        
+        function createSnakeSegment() {
+            const geometry = new THREE.BoxGeometry(GRID_SIZE * 0.8, GRID_SIZE * 0.8, GRID_SIZE * 0.8);
+            const hue = (snake.length * 0.1) % 1;
+            const color = new THREE.Color().setHSL(hue, 0.8, 0.6);
+            const material = new THREE.MeshPhongMaterial({ 
+                color: color,
+                emissive: new THREE.Color(color).multiplyScalar(0.2),
+                shininess: 100
+            });
+            
+            const segment = new THREE.Mesh(geometry, material);
+            segment.castShadow = true;
+            segment.receiveShadow = true;
+            
+            // Efecto de brillo
+            const glowGeometry = new THREE.BoxGeometry(GRID_SIZE, GRID_SIZE, GRID_SIZE);
+            const glowMaterial = new THREE.MeshBasicMaterial({
+                color: color,
+                transparent: true,
+                opacity: 0.3
+            });
+            const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+            segment.add(glow);
+            
+            return segment;
+        }
+        
+        function generateFood() {
+            food = [];
+            for (let i = 0; i < 30; i++) {
+                createFood();
+            }
+        }
+        
+        function createFood() {
+            const types = [
+                { color: 0x00ff00, value: 10, size: 0.8 },      // Verde - Normal
+                { color: 0xffff00, value: 25, size: 1.0 },     // Amarillo - Bueno
+                { color: 0xff6600, value: 50, size: 1.2 },     // Naranja - Muy bueno
+                { color: 0xff0080, value: 100, size: 1.5 },    // Rosa - Excelente
+                { color: 0x8000ff, value: 200, size: 1.8 }     // Púrpura - Legendario
+            ];
+            
+            const type = types[Math.floor(Math.random() * types.length)];
+            const geometry = new THREE.SphereGeometry(type.size, 8, 6);
+            const material = new THREE.MeshPhongMaterial({ 
+                color: type.color,
+                emissive: new THREE.Color(type.color).multiplyScalar(0.3),
+                shininess: 100
+            });
+            
+            const foodItem = new THREE.Mesh(geometry, material);
+            foodItem.position.set(
+                (Math.random() - 0.5) * WORLD_SIZE,
+                type.size,
+                (Math.random() - 0.5) * WORLD_SIZE
+            );
+            foodItem.userData = { value: type.value, type: type };
+            foodItem.castShadow = true;
+            
+            // Animación flotante
+            foodItem.userData.originalY = foodItem.position.y;
+            foodItem.userData.time = Math.random() * Math.PI * 2;
+            
+            scene.add(foodItem);
+            food.push(foodItem);
+        }
+        
+        function generateObstacles() {
+            obstacles = [];
+            for (let i = 0; i < 25; i++) {
+                createObstacle();
+            }
+        }
+        
+        function createObstacle() {
+            const types = [
+                { geometry: new THREE.BoxGeometry(3, 4, 3), health: 1, color: 0x664444 },
+                { geometry: new THREE.BoxGeometry(4, 5, 4), health: 2, color: 0x666644 },
+                { geometry: new THREE.BoxGeometry(5, 6, 5), health: 3, color: 0x446666 },
+                { geometry: new THREE.CylinderGeometry(2, 2, 6), health: 2, color: 0x664466 }
+            ];
+            
+            const type = types[Math.floor(Math.random() * types.length)];
+            const material = new THREE.MeshPhongMaterial({ 
+                color: type.color,
+                transparent: true,
+                opacity: 0.8
+            });
+            
+            const obstacle = new THREE.Mesh(type.geometry, material);
+            obstacle.position.set(
+                (Math.random() - 0.5) * WORLD_SIZE,
+                3,
+                (Math.random() - 0.5) * WORLD_SIZE
+            );
+            obstacle.userData = { 
+                health: type.health, 
+                maxHealth: type.health,
+                destructionTime: Date.now()
+            };
+            obstacle.castShadow = true;
+            obstacle.receiveShadow = true;
+            
+            scene.add(obstacle);
+            obstacles.push(obstacle);
+        }
+        
+        function setupControls() {
+            const keys = {};
+            
+            document.addEventListener('keydown', (event) => {
+                keys[event.code] = true;
+                
+                switch(event.code) {
+                    case 'KeyW':
+                    case 'ArrowUp':
+                        direction.set(0, 0, -1);
+                        break;
+                    case 'KeyS':
+                    case 'ArrowDown':
+                        direction.set(0, 0, 1);
+                        break;
+                    case 'KeyA':
+                    case 'ArrowLeft':
+                        direction.set(-1, 0, 0);
+                        break;
+                    case 'KeyD':
+                    case 'ArrowRight':
+                        direction.set(1, 0, 0);
+                        break;
+                    case 'Space':
+                        boost = true;
+                        event.preventDefault();
+                        break;
+                    case 'Enter':
+                        destroyNearbyObstacles();
+                        event.preventDefault();
+                        break;
+                    case 'KeyR':
+                        restartGame();
+                        break;
+                }
+            });
+            
+            document.addEventListener('keyup', (event) => {
+                keys[event.code] = false;
+                if (event.code === 'Space') {
+                    boost = false;
+                }
+            });
+        }
+        
+        function moveSnake() {
+            if (!gameRunning) return;
+            
+            const currentSpeed = boost ? speed * 2 : speed;
+            const head = snake[0];
+            const newPosition = head.position.clone().add(direction.clone().multiplyScalar(currentSpeed));
+            
+            // Límites del mundo con wrap-around
+            if (newPosition.x > WORLD_SIZE) newPosition.x = -WORLD_SIZE;
+            if (newPosition.x < -WORLD_SIZE) newPosition.x = WORLD_SIZE;
+            if (newPosition.z > WORLD_SIZE) newPosition.z = -WORLD_SIZE;
+            if (newPosition.z < -WORLD_SIZE) newPosition.z = WORLD_SIZE;
+            
+            // Mover segmentos
+            for (let i = snake.length - 1; i > 0; i--) {
+                snake[i].position.copy(snake[i - 1].position);
+            }
+            head.position.copy(newPosition);
+            
+            // Actualizar cámara para seguir la serpiente
+            const cameraTarget = head.position.clone().add(new THREE.Vector3(0, 20, 20));
+            camera.position.lerp(cameraTarget, 0.05);
+            camera.lookAt(head.position);
+        }
+        
+        function checkCollisions() {
+            if (!gameRunning) return;
+            
+            const head = snake[0];
+            
+            // Colisión con comida
+            food.forEach((foodItem, index) => {
+                if (head.position.distanceTo(foodItem.position) < 2) {
+                    score += foodItem.userData.value;
+                    
+                    if (foodItem.userData.value >= 100) {
+                        highValueItems++;
+                    }
+                    
+                    // Crecer serpiente
+                    growSnake();
+                    
+                    // Remover y reemplazar comida
+                    scene.remove(foodItem);
+                    food.splice(index, 1);
+                    createFood();
+                    
+                    updateUI();
+                }
+            });
+        }
+        
+        function growSnake() {
+            const newSegment = createSnakeSegment();
+            const lastSegment = snake[snake.length - 1];
+            newSegment.position.copy(lastSegment.position);
+            snake.push(newSegment);
+            scene.add(newSegment);
+            
+            if (snake.length > maxLength) {
+                maxLength = snake.length;
+            }
+        }
+        
+        function destroyNearbyObstacles() {
+            const head = snake[0];
+            let destroyed = false;
+            
+            obstacles.forEach((obstacle, index) => {
+                if (head.position.distanceTo(obstacle.position) < 8) {
+                    obstacle.userData.health--;
+                    
+                    // Efecto visual de daño
+                    obstacle.material.emissive.setHex(0xff0000);
+                    setTimeout(() => {
+                        if (obstacle.material) {
+                            obstacle.material.emissive.setHex(0x000000);
+                        }
+                    }, 200);
+                    
+                    if (obstacle.userData.health <= 0) {
+                        // Calcular tiempo de destrucción
+                        const destructionTime = (Date.now() - obstacle.userData.destructionTime) / 1000;
+                        destructionTimes.push(destructionTime);
+                        
+                        // Efecto de explosión
+                        createExplosion(obstacle.position);
+                        
+                        // Bonificación por destrucción
+                        score += obstacle.userData.maxHealth * 50;
+                        obstaclesDestroyed++;
+                        
+                        // Remover obstáculo
+                        scene.remove(obstacle);
+                        obstacles.splice(index, 1);
+                        
+                        // Crear nuevo obstáculo
+                        createObstacle();
+                        
+                        destroyed = true;
+                    }
+                }
+            });
+            
+            if (destroyed) {
+                updateUI();
+            }
+        }
+        
+        function createExplosion(position) {
+            const particles = [];
+            
+            for (let i = 0; i < 20; i++) {
+                const geometry = new THREE.SphereGeometry(0.2, 4, 4);
+                const material = new THREE.MeshBasicMaterial({ 
+                    color: Math.random() * 0xffffff,
+                    transparent: true,
+                    opacity: 1
+                });
+                
+                const particle = new THREE.Mesh(geometry, material);
+                particle.position.copy(position);
+                particle.userData = {
+                    velocity: new THREE.Vector3(
+                        (Math.random() - 0.5) * 10,
+                        Math.random() * 10,
+                        (Math.random() - 0.5) * 10
+                    ),
+                    life: 1.0
+                };
+                
+                scene.add(particle);
+                particles.push(particle);
+            }
+            
+            // Animar partículas
+            const animateParticles = () => {
+                particles.forEach((particle, index) => {
+                    particle.position.add(particle.userData.velocity.clone().multiplyScalar(0.02));
+                    particle.userData.velocity.y -= 0.2; // Gravedad
+                    particle.userData.life -= 0.02;
+                    particle.material.opacity = particle.userData.life;
+                    
+                    if (particle.userData.life <= 0) {
+                        scene.remove(particle);
+                        particles.splice(index, 1);
+                    }
+                });
+                
+                if (particles.length > 0) {
+                    requestAnimationFrame(animateParticles);
+                }
+            };
+            
+            animateParticles();
+        }
+        
+        function animateFood() {
+            food.forEach(foodItem => {
+                foodItem.userData.time += 0.05;
+                foodItem.position.y = foodItem.userData.originalY + Math.sin(foodItem.userData.time) * 0.5;
+                foodItem.rotation.y += 0.02;
+            });
+        }
+        
+        function startGameTimer() {
+            const timer = setInterval(() => {
+                if (!gameRunning) {
+                    clearInterval(timer);
+                    return;
+                }
+                
+                gameTime--;
+                updateUI();
+                
+                if (gameTime <= 0) {
+                    endGame();
+                    clearInterval(timer);
+                }
+            }, 1000);
+        }
+        
+        function updateUI() {
+            const minutes = Math.floor(gameTime / 60);
+            const seconds = gameTime % 60;
+            document.getElementById('timeLeft').textContent = 
+                `${minutes}:${seconds.toString().padStart(2, '0')}`;
+            
+            document.getElementById('score').textContent = score;
+            document.getElementById('length').textContent = snake.length;
+            document.getElementById('destroyed').textContent = obstaclesDestroyed;
+        }
+        
+        function endGame() {
+            gameRunning = false;
+            
+            // Calcular estadísticas
+            const avgTime = destructionTimes.length > 0 ? 
+                (destructionTimes.reduce((a, b) => a + b, 0) / destructionTimes.length).toFixed(2) : 0;
+            
+            // Mostrar resultados
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalDestroyed').textContent = obstaclesDestroyed;
+            document.getElementById('avgTime').textContent = avgTime;
+            document.getElementById('maxLength').textContent = maxLength;
+            document.getElementById('highValueItems').textContent = highValueItems;
+            
+            document.getElementById('results').style.display = 'block';
+        }
+        
+        function restartGame() {
+            // Reiniciar variables
+            gameRunning = true;
+            gameTime = 300;
+            score = 0;
+            obstaclesDestroyed = 0;
+            destructionTimes = [];
+            maxLength = 5;
+            highValueItems = 0;
+            direction.set(1, 0, 0);
+            speed = 0.2;
+            boost = false;
+            
+            // Limpiar escena
+            snake.forEach(segment => scene.remove(segment));
+            food.forEach(foodItem => scene.remove(foodItem));
+            obstacles.forEach(obstacle => scene.remove(obstacle));
+            
+            // Recrear elementos
+            createSnake();
+            generateFood();
+            generateObstacles();
+            
+            // Ocultar resultados y actualizar UI
+            document.getElementById('results').style.display = 'none';
+            updateUI();
+            startGameTimer();
+            
+            // Resetear cámara
+            camera.position.set(0, 30, 30);
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (gameRunning) {
+                moveSnake();
+                checkCollisions();
+                animateFood();
+            }
+            
+            renderer.render(scene, camera);
+        }
+        
+        // Redimensionar ventana
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        // Hacer restartGame accesible globalmente
+        window.restartGame = restartGame;
+    </script>
+</body>
+</html>
